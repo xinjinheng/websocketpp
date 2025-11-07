@@ -314,7 +314,23 @@ void connection<config>::close(close::status::value const code,
 
     scoped_lock_type lock(m_connection_state_lock);
 
+    // Check if connection is already closed or in the process of closing
+    if (m_state == session::state::closed) {
+       ec = error::make_error_code(error::invalid_state);
+       return;
+    }
+    
+    // If connection is in connecting state, set interrupted flag and terminate
+    if (m_state == session::state::connecting) {
+        m_interrupted = true;
+        terminate(make_error_code(error::operation_canceled));
+        ec = error::make_error_code(error::operation_canceled);
+        return;
+    }
+    
+    // If connection is not open, set interrupted flag and return error
     if (m_state != session::state::open) {
+       m_interrupted = true;
        ec = error::make_error_code(error::invalid_state);
        return;
     }
@@ -827,6 +843,13 @@ void connection<config>::handle_read_handshake(lib::error_code const & ec,
         }
     }
 
+    // Check if connection has been interrupted
+    if (m_interrupted) {
+        m_alog->write(log::alevel::devel,
+            "handle_read_handshake invoked after connection was interrupted");
+        return;
+    }
+    
     if (ecm) {
         if (ecm == transport::error::eof && m_state == session::state::closed) {
             // we expect to get eof if the connection is closed already
@@ -1350,6 +1373,13 @@ void connection<config>::write_http_response(lib::error_code const & ec) {
 template <typename config>
 void connection<config>::handle_write_http_response(lib::error_code const & ec) {
     m_alog->write(log::alevel::devel,"handle_write_http_response");
+    
+    // Check if connection has been interrupted
+    if (m_interrupted) {
+        m_alog->write(log::alevel::devel,
+            "handle_write_http_response invoked after connection was interrupted");
+        return;
+    }
 
     lib::error_code ecm = ec;
 
@@ -1543,10 +1573,16 @@ void connection<config>::handle_send_http_request(lib::error_code const & ec) {
 }
 
 template <typename config>
-void connection<config>::handle_read_http_response(lib::error_code const & ec,
-    size_t bytes_transferred)
+void connection<config>::handle_read_http_response(lib::error_code const & ec, size_t bytes_transferred)
 {
     m_alog->write(log::alevel::devel,"handle_read_http_response");
+    
+    // Check if connection has been interrupted
+    if (m_interrupted) {
+        m_alog->write(log::alevel::devel,
+            "handle_read_http_response invoked after connection was interrupted");
+        return;
+    }
 
     lib::error_code ecm = ec;
 
@@ -1699,6 +1735,9 @@ void connection<config>::terminate(lib::error_code const & ec) {
     if (m_alog->static_test(log::alevel::devel)) {
         m_alog->write(log::alevel::devel,"connection terminate");
     }
+    
+    // Set interrupted flag
+    m_interrupted = true;
 
     // Cancel close handshake timer
     if (m_handshake_timer) {
