@@ -40,7 +40,9 @@
 #include <websocketpp/common/connection_hdl.hpp>
 #include <websocketpp/common/cpp11.hpp>
 #include <websocketpp/common/functional.hpp>
+#include <websocketpp/common/thread.hpp>
 
+#include <atomic>
 #include <queue>
 #include <sstream>
 #include <string>
@@ -328,6 +330,7 @@ public:
       , m_is_http(false)
       , m_http_state(session::http_state::init)
       , m_was_clean(false)
+      , m_interrupted(false)
     {
         m_alog->write(log::alevel::devel,"connection constructor");
     }
@@ -1498,6 +1501,9 @@ private:
 
     /// Pointer to the connection handle
     connection_hdl          m_connection_hdl;
+    
+    /// Atomic flag to indicate if the connection has been interrupted
+    std::atomic<bool>       m_interrupted;
 
     /// Handler objects
     open_handler            m_open_handler;
